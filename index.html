@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plánovač 1M</title>
+    
+    <!-- PWA Meta Tagy -->
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Plánovač 1M">
+    
+    <!-- Automatický Manifest přes Data URI -->
+    <link rel="manifest" href='data:application/json,{"name":"Plánovač na Milion","short_name":"1M Plánovač","start_url":".","display":"standalone","background_color":"#0f172a","theme_color":"#0f172a","icons":[{"src":"data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 fill=%22%230f172a%22/><text y=%22.9em%22 font-size=%2290%22>💰</text></svg>","sizes":"512x512","type":"image/svg+xml"}]}' />
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, sans-serif; }
+        input[type="range"] { -webkit-appearance: none; appearance: none; background: #334155; height: 6px; border-radius: 3px; outline: none; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #6366f1; cursor: pointer; transition: transform 0.1s; }
+        input[type="range"]::-webkit-slider-thumb:active { transform: scale(1.2); }
+        .thumb-emerald::-webkit-slider-thumb { background: #10b981 !important; }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-3 select-none">
+
+    <div class="w-full max-w-md bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-xl backdrop-blur-sm">
+        <!-- Hlavička -->
+        <div class="flex justify-between items-center mb-4">
+            <h1 class="text-base font-bold tracking-tight text-slate-200">CÍL: 1 000 000 Kč</h1>
+            <span class="text-xs font-semibold bg-indigo-500/10 text-indigo-400 px-2 py-0.5 rounded-full">do 12/2027</span>
+        </div>
+
+        <!-- Slidery -->
+        <div class="space-y-3 mb-4">
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-400">Už naspořeno:</span>
+                    <span class="font-bold text-indigo-400" id="currentVal">0 Kč</span>
+                </div>
+                <input type="range" id="current" min="0" max="1000000" step="5000" value="100000" class="w-full">
+            </div>
+
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-400">Cíl pro konec letošního roku:</span>
+                    <span class="font-bold text-emerald-400" id="targetVal">0 Kč</span>
+                </div>
+                <input type="range" id="target" min="0" max="1000000" step="5000" value="400000" class="w-full thumb-emerald">
+            </div>
+        </div>
+
+        <!-- Výsledky -->
+        <div class="grid grid-cols-2 gap-2 text-center mb-4">
+            <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800/60">
+                <p class="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-0.5">Letos měsíčně</p>
+                <p class="text-lg font-black text-slate-100" id="monthlyThisYear">0 Kč</p>
+                <p class="text-[9px] text-slate-500" id="monthsLeftThisYear">za 7 měsíců</p>
+            </div>
+            <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800/60">
+                <p class="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-0.5">Příští rok měsíčně</p>
+                <p class="text-lg font-black text-slate-100" id="monthlyNextYear">0 Kč</p>
+                <p class="text-[9px] text-slate-500">za 12 měsíců</p>
+            </div>
+        </div>
+
+        <!-- Zbývá dopočítat -->
+        <div class="flex justify-between text-xs px-1 text-slate-400 mb-3">
+            <span>Celkem zbývá naspořit:</span>
+            <span class="font-bold text-slate-200" id="remainingTotal">0 Kč</span>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="w-full bg-slate-950 h-3 rounded-full flex overflow-hidden p-0.5 border border-slate-800">
+            <div id="barCurrent" class="bg-indigo-500 h-full rounded-l-full transition-all duration-200"></div>
+            <div id="barThisYear" class="bg-emerald-500 h-full transition-all duration-200"></div>
+            <div id="barNextYear" class="bg-cyan-500 h-full rounded-r-full transition-all duration-200"></div>
+        </div>
+    </div>
+
+    <script>
+        const currentInput = document.getElementById('current');
+        const targetInput = document.getElementById('target');
+        
+        const currentVal = document.getElementById('currentVal');
+        const targetVal = document.getElementById('targetVal');
+        
+        const monthlyThisYear = document.getElementById('monthlyThisYear');
+        const monthlyNextYear = document.getElementById('monthlyNextYear');
+        const remainingTotal = document.getElementById('remainingTotal');
+        const monthsLeftLabel = document.getElementById('monthsLeftThisYear');
+
+        const barCurrent = document.getElementById('barCurrent');
+        const barThisYear = document.getElementById('barThisYear');
+        const barNextYear = document.getElementById('barNextYear');
+
+        const TOTAL_GOAL = 1000000;
+
+        function getMonthsLeft() {
+            const now = new Date();
+            const currentMonth = now.getMonth(); // 0 = Leden, 4 = Květen...
+            // Pokud spravujeme od příštího měsíce do prosince:
+            const left = 12 - (currentMonth + 1);
+            return left > 0 ? left : 1; 
+        }
+
+        function formatCzk(val) {
+            return new Intl.NumberFormat('cs-CZ', { style: 'currency', currency: 'CZK', maximumFractionDigits: 0 }).format(val);
+        }
+
+        function update() {
+            let current = parseInt(currentInput.value);
+            let target = parseInt(targetInput.value);
+
+            // Logická vazba: Nemůžu mít na konci roku méně, než už mám teď
+            if (target < current) {
+                target = current;
+                targetInput.value = target;
+            }
+
+            const monthsLeft = getMonthsLeft();
+            monthsLeftLabel.innerText = `za ${monthsLeft} měsíců`;
+
+            // Výpočty
+            const needThisYear = Math.max(0, target - current);
+            const needNextYear = Math.max(0, TOTAL_GOAL - target);
+            const remaining = Math.max(0, TOTAL_GOAL - current);
+
+            const perMonthThisYear = needThisYear / monthsLeft;
+            const perMonthNextYear = needNextYear / 12;
+
+            // Render textů
+            currentVal.innerText = formatCzk(current);
+            targetVal.innerText = formatCzk(target);
+            monthlyThisYear.innerText = formatCzk(perMonthThisYear);
+            monthlyNextYear.innerText = formatCzk(perMonthNextYear);
+            remainingTotal.innerText = formatCzk(remaining);
+
+            // Render progress baru (procenta z 1M)
+            const pCurrent = (current / TOTAL_GOAL) * 100;
+            const pThisYear = (needThisYear / TOTAL_GOAL) * 100;
+            const pNextYear = (needNextYear / TOTAL_GOAL) * 100;
+
+            barCurrent.style.width = `${pCurrent}%`;
+            barThisYear.style.width = `${pThisYear}%`;
+            barNextYear.style.width = `${pNextYear}%`;
+        }
+
+        currentInput.addEventListener('input', update);
+        targetInput.addEventListener('input', update);
+        window.addEventListener('DOMContentLoaded', update);
+
+        // --- Aktivace Service Workera pro PWA (umožňuje offline běh) ---
+        if ('serviceWorker' in navigator) {
+            const swCode = `
+                self.addEventListener('install', e => self.skipWaiting());
+                self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => caches.match(e.request))));
+            `;
+            const blob = new Blob([swCode], {type: 'application/javascript'});
+            navigator.serviceWorker.register(URL.createObjectURL(blob));
+        }
+    </script>
+</body>
+</html>
